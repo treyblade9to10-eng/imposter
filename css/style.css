@@ -591,3 +591,22 @@ body.holiday::after {
 .clue-row .cl { font-family: 'Marker', cursive; font-size: 17px; background: var(--hi); padding: 3px 8px 2px; transform: rotate(-2deg); }
 .clue-row.now { background: rgba(255,224,74,.25); }
 .clue-row .cl.wait { background: transparent; color: var(--ink2); font-family: 'Plex', monospace; font-size: 11px; transform: none; }
+
+/* v1.2.1: gear button + start above the case files */
+.strip-r { display: inline-flex; align-items: center; gap: 10px; }
+.iconbtn.gear { width: 34px; height: 34px; background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.iconbtn.gear svg { width: 18px; height: 18px; }
+.iconbtn.gear:active { transform: rotate(40deg); }
+.startbox { margin: 18px 0 4px; }
+.startbox .err { margin: 6px 0 4px; min-height: 0; }
+.set-sum { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; font-size: 11px; line-height: 1.5; color: var(--ink2); padding: 8px 2px 2px; letter-spacing: .02em; }
+.set-sum svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--ink); }
+.set-sum span { border-bottom: 1px dashed rgba(26,25,37,.4); }
+.set-head { display: flex; justify-content: space-between; align-items: center; }
+.settings-modal .box { padding-top: 16px; }
+.set-row { margin-top: 14px; }
+.set-row .seg button { padding: 9px 2px 8px; font-size: 11.5px; letter-spacing: .03em; }
+.set-row .hint { margin-top: 4px; min-height: 0; }
+.set-row { margin-top: 10px; }
+.set-row .lab { margin-bottom: 4px; }
+.set-row .hint { font-size: 10.5px; line-height: 1.35; }

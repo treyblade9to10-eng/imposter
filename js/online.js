@@ -257,16 +257,15 @@ window.ONLINE = (function () {
       return;
     }
     const rer = () => { lastKey = ''; lobby(); };
-    const root = P.render(head('YOU\'RE HOSTING') +
+    const root = P.render(head('<span class="strip-r"><span>HOSTING</span>' + P.gearBtn() + '</span>') +
       '<div class="kicker center" style="margin-top:6px">Tell everyone to join with</div><div class="code-big">' + code + '</div>' +
       '<div class="small center">Play online on the home screen, then type the code.</div>' +
       '<div class="sec"><span class="n">01</span><span class="t">Agents in the room</span><span class="r">' + ps.length + ' / 12</span></div>' + list +
       (ps.length < 3 ? '<div class="hint">Need at least 3 agents to start.</div>' : '') +
-      P.caseFilesHtml('02') +
-      P.settingsBar(() => ps.length, true, 'Start the game', '<div class="center" style="margin-top:10px"><button class="small" data-leave style="border-bottom:1px solid">Close the room</button></div>'),
-      'has-bar');
+      P.settingsBar(() => ps.length, true, 'Start the game', '<div class="center" style="margin-top:10px"><button class="small" data-leave style="border-bottom:1px solid">Close the room</button></div>') +
+      P.caseFilesHtml('02'));
     P.bindCaseFiles(root, rer, 'online');
-    P.bindSettingsBar(root, () => playersNow().length, rer);
+    P.bindSettingsBar(root, () => playersNow().length, rer, true);
     P.on(root, '[data-kick]', 'click', (e, el) => { SFX.tap(); room.child('p/' + el.dataset.kick).remove(); });
     P.on(root, '[data-leave]', 'click', () => { if (confirm('Close the room for everyone?')) { SFX.tap(); leave(); } });
     P.on(root, '[data-start]', 'click', () => {

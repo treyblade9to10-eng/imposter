@@ -1,6 +1,6 @@
 // IMPOSTER — screens + game flow.
 (function () {
-  const VER = '1.2.0';
+  const VER = '1.2.1';
   const KEY = 'imposter_v1';
   const $app = document.getElementById('app');
 
@@ -24,6 +24,7 @@
     crown: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
     wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.7 16a5 5 0 016.6 0"/><circle cx="12" cy="19.3" r="1.3" fill="currentColor"/></svg>',
     file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5l1.6 2.6 3-.7.7 3 2.6 1.6-1.4 2.8 1.4 2.8-2.6 1.6-.7 3-3-.7L12 21.5l-1.6-2.6-3 .7-.7-3-2.6-1.6L5.5 12 4.1 9.2l2.6-1.6.7-3 3 .7z"/></svg>',
     sil: '<svg class="sil" viewBox="0 0 100 110" fill="currentColor"><circle cx="50" cy="34" r="22"/><path d="M8 110c0-26 19-44 42-44s42 18 42 44z"/></svg>'
   };
 
@@ -88,27 +89,48 @@
     { k: 'theme', label: 'Look', opts: [['auto', 'Auto'], ['classic', 'Classic'], ['holiday', 'Holiday']], info: 'Holiday = snow and Christmas colors. Auto turns it on in December.' }
   ];
   const optLabel = (st, v) => { const o = st.opts.find(o => String(o[0]) === String(v)); return o ? o[1] : v; };
-  function settingsBar(nPlayers, online, startLabel, extra) {
-    const sets = SETS.filter(st => !(online && st.local));
-    return '<div class="setbar"><div class="chips">' + sets.map(st =>
-      '<button class="chip" data-set="' + st.k + '"><span class="l">' + st.label + '</span><span class="v">' + esc(optLabel(st, S.rules[st.k])) + '</span></button>').join('') + '</div>' +
-      '<div class="err" data-err></div>' +
-      '<button class="btn" data-start>' + startLabel + ' ' + I.arrow + '</button>' + (extra || '') + '</div>';
+  // Start button + one-line summary of the settings (tap it or the gear to change them)
+  const gearBtn = () => '<button class="iconbtn gear" data-sets aria-label="Settings">' + I.gear + '</button>';
+  function settingsSummary(online) {
+    const r = S.rules, sh = { cat: 'Category hint', none: 'No hint', decoy: 'Decoy word' };
+    return [r.len ? r.len + ' cases' : 'Endless', r.imp + ' imposter' + (r.imp > 1 ? 's' : ''), sh[r.hint], r.timer ? (r.timer / 60) + ' min timer' : 'No timer',
+      online ? null : (r.vote === 'group' ? 'Group vote' : 'Secret vote'), r.board === 'on' ? 'Clue board' : 'No clue board',
+      r.twists === 'off' ? 'No twists' : r.twists === 'often' ? 'Twists often' : 'Twists sometimes'].filter(Boolean).join(' &middot; ');
   }
-  function bindSettingsBar(root, nPlayers, rerender) {
-    on(root, '[data-set]', 'click', (e, el) => {
+  function settingsBar(nPlayers, online, startLabel, extra) {
+    return '<div class="startbox">' +
+      '<button class="btn" data-start>' + startLabel + ' ' + I.arrow + '</button>' +
+      '<div class="err" data-err></div>' +
+      '<button class="set-sum" data-sets>' + I.gear + '<span>' + settingsSummary(online) + '</span></button>' +
+      (extra || '') + '</div>';
+  }
+  function bindSettingsBar(root, nPlayers, rerender, online) {
+    on(root, '[data-sets]', 'click', () => {
       SFX.tap();
-      const st = SETS.find(s => s.k === el.dataset.set), n = nPlayers();
-      const m = modal('<h3>' + st.label + '</h3><div class="small" data-inf>' + esc(st.infos ? st.infos[S.rules[st.k]] : st.info) + '</div>' +
-        '<div class="opt-list">' + st.opts.map(o => {
+      const sets = SETS.filter(st => !(online && st.local));
+      const rowHtml = st => {
+        const n = nPlayers(), v = S.rules[st.k];
+        return '<div class="rule-row set-row" data-row="' + st.k + '"><div class="lab">' + st.label + '</div><div class="seg">' + st.opts.map(o => {
           const dis = st.k === 'imp' && o[0] > maxImp(Math.max(3, n));
-          return '<button class="opt' + (String(S.rules[st.k]) === String(o[0]) ? ' on' : '') + '" data-o="' + o[0] + '"' + (dis ? ' disabled' : '') + '><span>' + o[1] + '</span>' + (st.infos ? '<small>' + esc(st.infos[o[0]]) + '</small>' : '') + (dis ? '<small>Needs ' + (o[0] * 2 + 1) + ' agents</small>' : '') + '</button>';
-        }).join('') + '</div><button class="btn ghost" data-x style="margin-top:12px">Done</button>');
-      on(m, '[data-o]', 'click', (e2, b) => {
+          return '<button data-k="' + st.k + '" data-o="' + o[0] + '"' + (String(v) === String(o[0]) ? ' class="on"' : '') + (dis ? ' disabled' : '') + '>' + o[1].replace(' cases', '') + '</button>';
+        }).join('') + '</div><div class="hint">' + esc(st.infos ? st.infos[v] : st.info) + (st.k === 'imp' && n < 5 ? ' You have ' + n + '.' : '') + '</div></div>';
+      };
+      const m = modal('<div class="set-head"><h3>Settings</h3><button class="iconbtn" data-x aria-label="Close">' + I.x + '</button></div>' +
+        '<div data-rows>' + sets.map(rowHtml).join('') + '</div>' +
+        '<button class="btn" data-done style="margin-top:16px">Done</button>');
+      m.classList.add('settings-modal');
+      const rows = m.querySelector('[data-rows]');
+      rows.addEventListener('click', e => {
+        const b = e.target.closest('[data-o]'); if (!b || b.disabled) return;
+        const st = SETS.find(x => x.k === b.dataset.k);
         let v = b.dataset.o; if (['imp', 'timer', 'len'].includes(st.k)) v = +v;
-        S.rules[st.k] = v; save(); SFX.stamp(); applyTheme(); m.remove(); rerender();
+        S.rules[st.k] = v; save(); SFX.stamp(); applyTheme();
+        rows.querySelector('[data-row="' + st.k + '"]').outerHTML = rowHtml(st);
       });
-      m.querySelector('[data-x]').addEventListener('click', () => m.remove());
+      const close = () => { m.remove(); rerenderKeep(rerender); };
+      m.querySelector('[data-done]').addEventListener('click', () => { SFX.tap(); close(); });
+      m.querySelector('[data-x]').addEventListener('click', close);
+      m.addEventListener('click', e => { if (e.target === m) rerenderKeep(rerender); });
     });
   }
   function rerenderKeep(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
@@ -209,16 +231,15 @@
     if (S.rules.imp > maxImp(n)) S.rules.imp = maxImp(n);
     const resume = S.match && S.match.n > 0 && !S.match.done && !S.match.online;
     const root = render(
-      strip(backBtn(), '<span>CASE NO. <b>' + caseNo() + '</b></span>') +
+      strip(backBtn(), '<span class="strip-r"><span>CASE NO. <b>' + caseNo() + '</b></span>' + gearBtn() + '</span>') +
       '<h2 class="h">The<br>briefing</h2>' +
       '<div class="sec"><span class="n">01</span><span class="t">Agents</span><span class="r">' + n + ' / 12</span></div>' +
       '<form class="field" data-add><input maxlength="14" placeholder="Agent name" autocomplete="off" enterkeyhint="done" aria-label="Agent name"><button class="add" aria-label="Add">' + I.plus + '</button></form>' +
       '<div class="tags">' + S.players.map((p, i) => '<span class="agent-tag"><button class="phb" data-ph="' + i + '" aria-label="Photo for ' + esc(p) + '">' + (photo(p) ? phImg(p) : I.cam) + '</button><span class="num">' + pad(i + 1) + '</span><span class="nm">' + esc(p) + '</span><button class="x" data-rm="' + i + '" aria-label="Remove ' + esc(p) + '">' + I.x + '</button></span>').join('') + '</div>' +
       (n < 3 ? '<div class="hint">Need at least 3 agents.</div>' : '<div class="hint">Tap the camera on a tag to add a mugshot. Photos stay on this phone.</div>') +
-      caseFilesHtml('02') +
       settingsBar(() => n, false, resume ? 'Start a new game' : 'Start the game',
-        resume ? '<div class="center" style="margin-top:10px"><button class="small" data-resume style="border-bottom:1px solid">Keep going: case ' + (S.match.n + 1) + (S.match.len ? ' of ' + S.match.len : '') + ' (scores kept)</button></div>' : ''),
-      'has-bar'
+        resume ? '<div class="center" style="margin-top:10px"><button class="small" data-resume style="border-bottom:1px solid">Keep going: case ' + (S.match.n + 1) + (S.match.len ? ' of ' + S.match.len : '') + ' (scores kept)</button></div>' : '') +
+      caseFilesHtml('02')
     );
     on(root, '[data-back]', 'click', () => { SFX.tap(); home(); });
     const inp = root.querySelector('[data-add] input');
@@ -234,7 +255,7 @@
     on(root, '[data-rm]', 'click', (e, el) => { const gone = S.players.splice(+el.dataset.rm, 1)[0]; delete S.photos[gone]; save(); SFX.tap(); rerenderKeep(setup); });
     on(root, '[data-ph]', 'click', (e, el) => { SFX.tap(); photoMenu(S.players[+el.dataset.ph]); });
     bindCaseFiles(root, setup, 'setup');
-    bindSettingsBar(root, () => S.players.length, setup);
+    bindSettingsBar(root, () => S.players.length, setup, false);
     on(root, '[data-resume]', 'click', () => { if (!S.picked.length) return toast('Pick at least one case file'); SFX.stamp(); newRound(); });
     on(root, '[data-start]', 'click', () => {
       const err = root.querySelector('[data-err]');
@@ -1026,7 +1047,7 @@
   window.__imposter = { get S() { return S; }, get R() { return R; }, home, setup, lab };
   window.IMP = {
     get S() { return S; }, save, I, esc, rnd, shuffle, pad, toast, render, strip, backBtn, on, modal, photo, phImg, thumb, polaroid,
-    catById, allCats, maxImp, caseNo, SETS, settingsBar, bindSettingsBar, caseFilesHtml, bindCaseFiles, rerenderKeep,
+    catById, allCats, maxImp, caseNo, SETS, settingsBar, gearBtn, bindSettingsBar, caseFilesHtml, bindCaseFiles, rerenderKeep,
     makeRound, envelopeFor, envelopeHtml, bindEnvelope, TWISTS, cluesOf, clueKey, lineupFor, tallyMarks, tallyOf, verdictView,
     guessPicker, guessResultHtml, scoreCase, applyCase, resultsView, winner, newMatch, home, lab, setup, themeOn,
     get timer() { return timerInt; }, set timer(v) { timerInt = v; }, stopTimer
