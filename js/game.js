@@ -1,6 +1,6 @@
 // IMPOSTER — screens + game flow.
 (function () {
-  const VER = '1.1.0';
+  const VER = '1.1.1';
   const KEY = 'imposter_v1';
   const $app = document.getElementById('app');
 
@@ -71,9 +71,9 @@
   function home() {
     const root = render(
       strip('<span>DEPT. OF SUS / <b>CASE FILE</b></span>', '<button class="iconbtn" data-snd aria-label="Sound">' + (SFX.on ? I.soundOn : I.soundOff) + '</button>') +
-      '<span class="stamp corner-stamp">TOP SECRET</span>' +
       '<div class="home-title-wrap">' +
-        '<div class="kicker">A party game for 3 to 12 agents</div>' +
+        '<span class="stamp corner-stamp">TOP SECRET</span>' +
+        '<div class="kicker">For 3 to 12 agents</div>' +
         '<h1 class="title riso">Imposter</h1>' +
         '<span class="marker sub">one of you is lying.' +
           '<svg class="scribble" viewBox="0 0 300 14" preserveAspectRatio="none"><path d="M3 9 C 60 2, 120 13, 180 6 S 270 4, 297 8"/></svg></span>' +
