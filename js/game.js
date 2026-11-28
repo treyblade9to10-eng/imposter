@@ -1,6 +1,6 @@
 // IMPOSTER — screens + game flow.
 (function () {
-  const VER = '1.1.1';
+  const VER = '1.1.2';
   const KEY = 'imposter_v1';
   const $app = document.getElementById('app');
 
@@ -840,7 +840,6 @@
   }
 
   // ---------- boot ----------
-  document.addEventListener('pointerdown', () => SFX.unlock(), { once: true });
   // prevent double-tap zoom on iOS
   let lastTouch = 0;
   document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch < 300 && !e.target.closest('input,textarea')) e.preventDefault(); lastTouch = n; }, { passive: false });

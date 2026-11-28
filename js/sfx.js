@@ -3,9 +3,19 @@ window.SFX = (function () {
   let ctx = null, on = localStorage.getItem('imposter_mute') !== '1';
   function ac() {
     if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     return ctx;
   }
+  // iPhones only let web audio start inside a real tap (touchend/click, NOT touchstart/pointerdown),
+  // and it can get "interrupted" after the app was in the background. Play a silent blip on every
+  // real tap until the audio is running.
+  function unlockNow() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    const c = ac(); if (!c) return;
+    try { const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch (e) {}
+  }
+  ['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (!ctx || ctx.state !== 'running') unlockNow(); }, true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} } });
   function noise(dur, freq, q, vol, type) {
     const c = ac(); if (!c || !on) return;
     const len = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
@@ -26,15 +36,16 @@ window.SFX = (function () {
   return {
     get on() { return on; },
     toggle() { on = !on; localStorage.setItem('imposter_mute', on ? '0' : '1'); if (on) this.tap(); return on; },
-    unlock() { ac(); },
+    unlock() { unlockNow(); },
+    get state() { return ctx ? ctx.state : 'none'; },
     tap() { noise(.03, 2400, 1.2, .25); },
     type() { noise(.018, 3800, 2, .12); },
     paper() { noise(.28, 1400, .6, .35, 'highpass'); },
     stamp() { tone(120, .16, .5, 'sine', 50); noise(.12, 600, .8, .7, 'lowpass'); },
     tick() { tone(1800, .05, .12, 'square'); },
-    alarm() { tone(660, .18, .18, 'square'); setTimeout(() => tone(520, .3, .18, 'square'), 200); },
-    sting() { tone(196, .5, .2, 'sawtooth', 98); setTimeout(() => tone(233, .7, .16, 'sawtooth', 116), 140); },
-    win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .22, .14, 'triangle'), i * 90)); },
-    lose() { [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, .3, .14, 'triangle'), i * 130)); }
+    alarm() { tone(660, .18, .26, 'square'); setTimeout(() => tone(520, .3, .26, 'square'), 200); },
+    sting() { tone(196, .5, .3, 'sawtooth', 98); setTimeout(() => tone(233, .7, .26, 'sawtooth', 116), 140); },
+    win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .22, .24, 'triangle'), i * 90)); },
+    lose() { [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, .3, .24, 'triangle'), i * 130)); }
   };
 })();
