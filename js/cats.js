@@ -48,13 +48,15 @@ window.CATS.push(
   { id: 'landmarks', name: 'Famous Landmarks', words: ['Eiffel Tower','Statue of Liberty','Great Wall of China','Pyramids of Giza','Colosseum','Big Ben','Taj Mahal','Mount Rushmore','Golden Gate Bridge','Grand Canyon','Niagara Falls','Mount Everest','Stonehenge','Leaning Tower of Pisa','Sydney Opera House','Machu Picchu','Christ the Redeemer','Times Square','Hollywood Sign','White House','Space Needle','Empire State Building','Disney World','Yellowstone','Burj Khalifa','Gateway Arch','Lambeau Field','Wrigley Field','Mount Fuji','Easter Island'] }
 );
 
+window.CATS.push({ id: 'xmas', name: 'Christmas', words: ['Santa Claus','Reindeer','Rudolph','Snowman','Christmas Tree','Candy Cane','Gingerbread House','Elf','Sleigh','Stocking','Ornament','Mistletoe','Hot Cocoa','Presents','Wreath','North Pole','The Grinch','Frosty','Ugly Sweater','Snowball Fight','Sledding','Advent Calendar','Christmas Lights','Eggnog','Fruitcake','The Polar Express','Nutcracker','Jingle Bells','Chimney','Milk and Cookies'] });
+
 // Shelves for the briefing filter, and auto codes for the folder tabs.
 window.CAT_GROUPS = [
   ['sports', 'Sports', ['sports','nba','nbateams','nfl','nflplayers','mlb','gear']],
   ['games', 'Games + Anime', ['games','roblox','minecraft','pokemon','anime','toys']],
   ['pop', 'Movies + TV', ['movies','heroes','villains','disney','cartoons','music','powers']],
   ['food', 'Food', ['food','candy','fruit','desserts','fastfood']],
-  ['life', 'Everyday', ['home','school','jobs','brands','clothes','vehicles','cars','instruments','holidays']],
+  ['life', 'Everyday', ['xmas','holidays','home','school','jobs','brands','clothes','vehicles','cars','instruments']],
   ['world', 'World', ['animals','ocean','dinos','places','countries','landmarks','space','nature']]
 ];
 window.CATS.forEach((c, i) => {

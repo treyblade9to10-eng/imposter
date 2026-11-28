@@ -1,6 +1,6 @@
 // IMPOSTER — screens + game flow.
 (function () {
-  const VER = '1.1.2';
+  const VER = '1.2.0';
   const KEY = 'imposter_v1';
   const $app = document.getElementById('app');
 
@@ -22,14 +22,17 @@
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>',
     cam: '<svg class="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
     crown: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
+    wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.7 16a5 5 0 016.6 0"/><circle cx="12" cy="19.3" r="1.3" fill="currentColor"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>',
     sil: '<svg class="sil" viewBox="0 0 100 110" fill="currentColor"><circle cx="50" cy="34" r="22"/><path d="M8 110c0-26 19-44 42-44s42 18 42 44z"/></svg>'
   };
 
   // ---------- storage ----------
-  const DEF = { players: [], picked: ['food', 'animals', 'sports', 'places'], rules: { imp: 1, hint: 'cat', timer: 0, vote: 'secret', len: 5 }, custom: [], scores: {}, recent: [], cases: 0, caught: 0, escaped: 0, photos: {}, shelf: 'all', match: null };
+  const DEF = { players: [], picked: ['food', 'animals', 'sports', 'places'], rules: { imp: 1, hint: 'cat', timer: 0, vote: 'secret', len: 5, board: 'on', twists: 'some', theme: 'auto' }, custom: [], scores: {}, recent: [], cases: 0, caught: 0, escaped: 0, photos: {}, shelf: 'all', match: null };
   let S;
   try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); S.rules = Object.assign({}, DEF.rules, S.rules); } catch (e) { S = JSON.parse(JSON.stringify(DEF)); }
   if (!S.photos) S.photos = {};
+  if (!S.rap) S.rap = {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch (e) { return false; } };
 
   // ---------- helpers ----------
@@ -55,7 +58,9 @@
   function stopTimer() { if (timerInt) { clearInterval(timerInt); timerInt = null; } }
 
   function render(html, cls) {
-    stopTimer();
+    stopTimer(); applyTheme();
+    if (unkeys) { unkeys(); unkeys = null; }
+    document.querySelectorAll('.modal').forEach(m => m.remove());
     if (window.__labStopMic) window.__labStopMic();
     $app.innerHTML = '<div class="sheet ' + (cls || '') + '">' + html + '</div>';
     window.scrollTo(0, 0);
@@ -67,12 +72,87 @@
   function backBtn(label) { return '<button class="back" data-back>' + I.back + (label || 'BACK') + '</button>'; }
   function on(root, sel, ev, fn) { root.querySelectorAll(sel).forEach(el => el.addEventListener(ev, e => fn(e, el))); }
 
+  // ================= THEME =================
+  function themeOn() { const t = S.rules.theme; return t === 'holiday' || (t === 'auto' && new Date().getMonth() === 11); }
+  function applyTheme() { document.body.classList.toggle('holiday', themeOn()); }
+
+  // ================= SETTINGS (shared by local + online) =================
+  const SETS = [
+    { k: 'len', label: 'Length', opts: [[3, '3 cases'], [5, '5 cases'], [10, '10 cases'], [0, 'Endless']], info: 'Most points after this many cases wins. Endless = play until you stop, then crown a winner.' },
+    { k: 'imp', label: 'Imposters', opts: [[1, '1'], [2, '2'], [3, '3']], info: '2 imposters needs 5 agents, 3 needs 7.' },
+    { k: 'hint', label: 'Imposter hint', opts: [['cat', 'Category'], ['none', 'Nothing'], ['decoy', 'Decoy']], infos: { cat: 'The imposter sees the category name.', none: 'The imposter sees nothing. If caught, they pick the case file and then the word.', decoy: 'The imposter gets a similar word and doesn\'t know they\'re the imposter.' } },
+    { k: 'timer', label: 'Talk timer', opts: [[0, 'Off'], [60, '1:00'], [120, '2:00'], [180, '3:00']], info: 'A countdown for the clue round.' },
+    { k: 'vote', label: 'Voting', local: true, opts: [['secret', 'Secret'], ['group', 'Group']], infos: { secret: 'Pass the phone, everyone votes in private.', group: 'Argue it out, then tap who the group picked.' } },
+    { k: 'board', label: 'Clue board', opts: [['on', 'On'], ['off', 'Off']], info: 'Write down every clue. They show under each mugshot when it\'s time to vote.' },
+    { k: 'twists', label: 'Twists', opts: [['off', 'Off'], ['some', 'Sometimes'], ['often', 'Often']], info: 'Surprise rules on some cases: Partners in Crime, Double Points, First Letter Leak, Mystery File, Speed Round, and one secret twist.' },
+    { k: 'theme', label: 'Look', opts: [['auto', 'Auto'], ['classic', 'Classic'], ['holiday', 'Holiday']], info: 'Holiday = snow and Christmas colors. Auto turns it on in December.' }
+  ];
+  const optLabel = (st, v) => { const o = st.opts.find(o => String(o[0]) === String(v)); return o ? o[1] : v; };
+  function settingsBar(nPlayers, online, startLabel, extra) {
+    const sets = SETS.filter(st => !(online && st.local));
+    return '<div class="setbar"><div class="chips">' + sets.map(st =>
+      '<button class="chip" data-set="' + st.k + '"><span class="l">' + st.label + '</span><span class="v">' + esc(optLabel(st, S.rules[st.k])) + '</span></button>').join('') + '</div>' +
+      '<div class="err" data-err></div>' +
+      '<button class="btn" data-start>' + startLabel + ' ' + I.arrow + '</button>' + (extra || '') + '</div>';
+  }
+  function bindSettingsBar(root, nPlayers, rerender) {
+    on(root, '[data-set]', 'click', (e, el) => {
+      SFX.tap();
+      const st = SETS.find(s => s.k === el.dataset.set), n = nPlayers();
+      const m = modal('<h3>' + st.label + '</h3><div class="small" data-inf>' + esc(st.infos ? st.infos[S.rules[st.k]] : st.info) + '</div>' +
+        '<div class="opt-list">' + st.opts.map(o => {
+          const dis = st.k === 'imp' && o[0] > maxImp(Math.max(3, n));
+          return '<button class="opt' + (String(S.rules[st.k]) === String(o[0]) ? ' on' : '') + '" data-o="' + o[0] + '"' + (dis ? ' disabled' : '') + '><span>' + o[1] + '</span>' + (st.infos ? '<small>' + esc(st.infos[o[0]]) + '</small>' : '') + (dis ? '<small>Needs ' + (o[0] * 2 + 1) + ' agents</small>' : '') + '</button>';
+        }).join('') + '</div><button class="btn ghost" data-x style="margin-top:12px">Done</button>');
+      on(m, '[data-o]', 'click', (e2, b) => {
+        let v = b.dataset.o; if (['imp', 'timer', 'len'].includes(st.k)) v = +v;
+        S.rules[st.k] = v; save(); SFX.stamp(); applyTheme(); m.remove(); rerender();
+      });
+      m.querySelector('[data-x]').addEventListener('click', () => m.remove());
+    });
+  }
+  function rerenderKeep(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+
+  // ================= CASE FILE PICKER (shared) =================
+  function caseFilesHtml(num) {
+    const cats = allCats();
+    S.picked = S.picked.filter(id => catById(id));
+    if (S.shelf === 'lab' && !S.custom.length) S.shelf = 'all';
+    const inShelf = (c, sh) => sh === 'all' || (sh === 'lab' ? c.lab : !c.lab && c.group === sh);
+    const shelves = [['all', 'All', cats.length]].concat(CAT_GROUPS.map(g => [g[0], g[1], cats.filter(c => inShelf(c, g[0])).length]));
+    if (S.custom.length) shelves.push(['lab', 'Lab', S.custom.length]);
+    shelves.forEach(sh => { const k = cats.filter(c => inShelf(c, sh[0]) && S.picked.includes(c.id)).length; if (k && sh[0] !== 'all') sh[2] = k + '/' + sh[2]; });
+    const shown = cats.filter(c => inShelf(c, S.shelf));
+    caseFilesHtml.shown = shown;
+    return '<div class="sec"><span class="n">' + num + '</span><span class="t">Case files</span><span class="r">' + S.picked.length + ' picked &nbsp; <button data-all style="border-bottom:1.5px solid">' + (shown.every(c => S.picked.includes(c.id)) ? 'Clear' : 'Pick all') + '</button></span></div>' +
+      '<div class="shelves">' + shelves.map(sh => '<button data-shelf="' + sh[0] + '"' + (S.shelf === sh[0] ? ' class="on"' : '') + '>' + sh[1] + '<i>' + sh[2] + '</i></button>').join('') + '</div>' +
+      '<div class="folders">' + shown.map(c => '<button class="folder' + (S.picked.includes(c.id) ? ' on' : '') + (c.lab ? ' lab' : '') + '" data-cat="' + esc(c.id) + '"><div class="body"><span class="code">' + esc(c.tag) + '</span><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.words.length + ' words</span></div><span class="stamp ok">IN</span></button>').join('') +
+        '<button class="folder mk" data-mk><div class="body"><span class="nm">+ Make one<br>in the Lab</span></div></button>' +
+      '</div>';
+  }
+  function bindCaseFiles(root, rerender, labFrom) {
+    const shown = caseFilesHtml.shown || [];
+    on(root, '[data-cat]', 'click', (e, el) => {
+      const id = el.dataset.cat, i = S.picked.indexOf(id);
+      if (i >= 0) S.picked.splice(i, 1); else S.picked.push(id);
+      save(); i >= 0 ? SFX.paper() : SFX.stamp(); rerenderKeep(rerender);
+    });
+    on(root, '[data-all]', 'click', () => {
+      const ids = shown.map(c => c.id), allOn = ids.every(id => S.picked.includes(id));
+      S.picked = allOn ? S.picked.filter(id => !ids.includes(id)) : S.picked.concat(ids.filter(id => !S.picked.includes(id)));
+      save(); SFX.paper(); rerenderKeep(rerender);
+    });
+    on(root, '[data-shelf]', 'click', (e, el) => { S.shelf = el.dataset.shelf; save(); SFX.tap(); rerenderKeep(rerender); });
+    on(root, '[data-mk]', 'click', () => { SFX.tap(); lab(labFrom || 'setup'); });
+  }
+
   // ================= HOME =================
   function home() {
+    const hol = themeOn();
     const root = render(
       strip('<span>DEPT. OF SUS / <b>CASE FILE</b></span>', '<button class="iconbtn" data-snd aria-label="Sound">' + (SFX.on ? I.soundOn : I.soundOff) + '</button>') +
       '<div class="home-title-wrap">' +
-        '<span class="stamp corner-stamp">TOP SECRET</span>' +
+        '<span class="stamp corner-stamp">' + (hol ? 'Holiday edition' : 'TOP SECRET') + '</span>' +
         '<div class="kicker">For 3 to 12 agents</div>' +
         '<h1 class="title riso">Imposter</h1>' +
         '<span class="marker sub">one of you is lying.' +
@@ -84,14 +164,15 @@
         '<div>Give one-word clues. Find the liar. <span class="redact">Don\'t get caught.</span></div>' +
       '</div>' +
       '<div class="stack">' +
-        '<button class="btn" data-go="setup">Open a new case ' + I.arrow + '</button>' +
+        '<button class="btn" data-go="setup">Pass the phone ' + I.arrow + '</button>' +
+        '<button class="btn ghost tall" data-go="online"><span style="display:flex;gap:10px;align-items:center">' + I.wifi + 'Play online</span><span class="sub">Everyone on their own phone. Join with a code.</span></button>' +
         '<button class="btn ghost tall" data-go="lab"><span style="display:flex;gap:10px;align-items:center">' + I.flask + 'The Lab</span><span class="sub">Tell the AI what you like. It builds a category.</span></button>' +
-        '<button class="btn ghost" data-go="howto">' + I.book + 'How to play</button>' +
+        '<div class="row"><button class="btn ghost" data-go="rap">' + I.file + 'Rap sheets</button><button class="btn ghost" data-go="howto">' + I.book + 'How to</button></div>' +
       '</div>' +
       '<div class="stats-strip"><div><b>' + S.cases + '</b>cases</div><div><b>' + S.caught + '</b>caught</div><div><b>' + S.escaped + '</b>got away</div><div><b>' + S.custom.length + '</b>lab files</div></div>' +
       '<div class="small center" style="margin-top:14px">v' + VER + '</div>'
     );
-    on(root, '[data-go]', 'click', (e, el) => { SFX.tap(); ({ setup, lab: () => lab('home'), howto })[el.dataset.go](); });
+    on(root, '[data-go]', 'click', (e, el) => { SFX.tap(); ({ setup, lab: () => lab('home'), howto, rap: rapSheets, online: () => window.ONLINE ? ONLINE.menu() : toast('Online is loading, try again') })[el.dataset.go](); });
     on(root, '[data-snd]', 'click', (e, el) => { const v = SFX.toggle(); el.innerHTML = v ? I.soundOn : I.soundOff; });
   }
 
@@ -101,22 +182,20 @@
       strip(backBtn(), '<span>FIELD MANUAL</span>') +
       '<h2 class="h">How it<br>works</h2>' +
       '<ol class="steps">' +
-        '<li><b>Get briefed</b><span>Pass the phone. Each agent holds the envelope to see the secret word. The imposter sees <span class="stamp" style="font-size:10px;padding:1px 5px;transform:rotate(-3deg)">imposter</span> instead.</span></li>' +
+        '<li><b>Get briefed</b><span>Hold the seal on the envelope to see the secret word. The imposter sees <span class="stamp" style="font-size:10px;padding:1px 5px;transform:rotate(-3deg)">imposter</span> instead.</span></li>' +
         '<li><b>Give clues</b><span>Go around in order. Each person says ONE word about the secret word. Too obvious and the imposter figures it out. Too vague and people think it\'s you.</span></li>' +
-        '<li><b>Vote</b><span>Pass the phone again and secretly pick who you think the imposter is. Or decide out loud as a group.</span></li>' +
+        '<li><b>Vote</b><span>Everyone picks who they think the imposter is. With the clue board on, everyone\'s clues show on the mugshots.</span></li>' +
         '<li><b>Last chance</b><span>If the imposter gets caught, they get one guess at the word. Guess it and they steal the win.</span></li>' +
       '</ol>' +
-      '<div class="sec"><span class="n">+</span><span class="t">Imposter hint</span></div>' +
-      '<table class="pts-table">' +
-        '<tr><td><b>Category</b> &mdash; imposter knows it is "Food"</td><td>Easier</td></tr>' +
-        '<tr><td><b>Nothing</b> &mdash; imposter has zero info</td><td>Hard</td></tr>' +
-        '<tr><td><b>Decoy</b> &mdash; imposter gets a different word and doesn\'t even know they\'re the imposter</td><td>Sneaky</td></tr>' +
-      '</table>' +
+      '<div class="sec"><span class="n">+</span><span class="t">Twists</span></div>' +
+      '<table class="pts-table">' + Object.keys(TWISTS).filter(k => !TWISTS[k].secret).map(k => '<tr><td><b>' + TWISTS[k].name + '</b> &mdash; ' + TWISTS[k].desc + '</td></tr>').join('') +
+        '<tr><td><b>???</b> &mdash; one twist is a secret. You\'ll know it when it happens.</td></tr></table>' +
       '<div class="sec"><span class="n">+</span><span class="t">Points</span></div>' +
       '<table class="pts-table">' +
         '<tr><td>Crew catches the imposter</td><td>+1 each crew</td></tr>' +
         '<tr><td>Imposter caught but guesses the word</td><td>+2 imposter</td></tr>' +
         '<tr><td>Imposter gets away</td><td>+3 imposter</td></tr>' +
+        '<tr><td>Most points when the game ends</td><td>Winner</td></tr>' +
       '</table>' +
       '<div style="margin-top:22px"><button class="btn" data-go>Got it ' + I.arrow + '</button></div>'
     );
@@ -124,49 +203,22 @@
     on(root, '[data-go]', 'click', () => { SFX.tap(); setup(); });
   }
 
-  // ================= SETUP =================
+  // ================= SETUP (pass the phone) =================
   function setup() {
-    const n = S.players.length, mi = maxImp(n);
-    if (S.rules.imp > mi) S.rules.imp = mi;
-    S.picked = S.picked.filter(id => catById(id));
-    const r = S.rules;
-    const seg = (key, opts) => '<div class="seg" data-seg="' + key + '">' + opts.map(o => '<button data-v="' + o[0] + '"' + (String(r[key]) === String(o[0]) ? ' class="on"' : '') + (o[2] ? ' disabled' : '') + '>' + o[1] + '</button>').join('') + '</div>';
-    const hintTxt = { cat: 'Imposter sees the category name.', none: 'Imposter sees nothing at all. Hard mode.', decoy: 'Imposter gets a similar word and thinks they\'re crew. No last-chance guess.' }[r.hint];
-    const cats = allCats();
-    if (S.shelf === 'lab' && !S.custom.length) S.shelf = 'all';
-    const inShelf = (c, sh) => sh === 'all' || (sh === 'lab' ? c.lab : !c.lab && c.group === sh);
-    const shelves = [['all', 'All', cats.length]].concat(CAT_GROUPS.map(g => [g[0], g[1], cats.filter(c => inShelf(c, g[0])).length]));
-    if (S.custom.length) shelves.push(['lab', 'Lab', S.custom.length]);
-    const pickedIn = sh => cats.filter(c => inShelf(c, sh) && S.picked.includes(c.id)).length;
-    shelves.forEach(sh => { const k = pickedIn(sh[0]); if (k && sh[0] !== 'all') sh[2] = k + '/' + sh[2]; });
-    const shown = cats.filter(c => inShelf(c, S.shelf));
+    const n = S.players.length;
+    if (S.rules.imp > maxImp(n)) S.rules.imp = maxImp(n);
+    const resume = S.match && S.match.n > 0 && !S.match.done && !S.match.online;
     const root = render(
       strip(backBtn(), '<span>CASE NO. <b>' + caseNo() + '</b></span>') +
       '<h2 class="h">The<br>briefing</h2>' +
-      '<p class="lede">Add your agents, pick the case files, set the rules.</p>' +
-
       '<div class="sec"><span class="n">01</span><span class="t">Agents</span><span class="r">' + n + ' / 12</span></div>' +
       '<form class="field" data-add><input maxlength="14" placeholder="Agent name" autocomplete="off" enterkeyhint="done" aria-label="Agent name"><button class="add" aria-label="Add">' + I.plus + '</button></form>' +
       '<div class="tags">' + S.players.map((p, i) => '<span class="agent-tag"><button class="phb" data-ph="' + i + '" aria-label="Photo for ' + esc(p) + '">' + (photo(p) ? phImg(p) : I.cam) + '</button><span class="num">' + pad(i + 1) + '</span><span class="nm">' + esc(p) + '</span><button class="x" data-rm="' + i + '" aria-label="Remove ' + esc(p) + '">' + I.x + '</button></span>').join('') + '</div>' +
       (n < 3 ? '<div class="hint">Need at least 3 agents.</div>' : '<div class="hint">Tap the camera on a tag to add a mugshot. Photos stay on this phone.</div>') +
-
-      '<div class="sec"><span class="n">02</span><span class="t">Case files</span><span class="r">' + S.picked.length + ' picked &nbsp; <button data-all style="border-bottom:1.5px solid">' + (shown.every(c => S.picked.includes(c.id)) ? 'Clear' : 'Pick all') + '</button></span></div>' +
-      '<div class="shelves">' + shelves.map(sh => '<button data-shelf="' + sh[0] + '"' + (S.shelf === sh[0] ? ' class="on"' : '') + '>' + sh[1] + '<i>' + sh[2] + '</i></button>').join('') + '</div>' +
-      '<div class="folders">' + shown.map(c => '<button class="folder' + (S.picked.includes(c.id) ? ' on' : '') + (c.lab ? ' lab' : '') + '" data-cat="' + esc(c.id) + '"><div class="body"><span class="code">' + esc(c.tag) + '</span><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.words.length + ' words</span></div><span class="stamp ok">IN</span></button>').join('') +
-        '<button class="folder mk" data-mk><div class="body"><span class="nm">+ Make one<br>in the Lab</span></div></button>' +
-      '</div>' +
-
-      '<div class="sec"><span class="n">03</span><span class="t">Rules</span></div>' +
-      '<div class="ruleset">' +
-        '<div class="rule-row"><div class="lab">Game length<span>' + (r.len ? 'Most points after ' + r.len + ' cases wins' : 'Play until you stop') + '</span></div>' + seg('len', [[3, '3'], [5, '5'], [10, '10'], [0, 'Endless']]) + '</div>' +
-        '<div class="rule-row"><div class="lab">Imposters<span>' + (n < 5 ? '2+ needs 5 agents' : '') + '</span></div>' + seg('imp', [[1, '1'], [2, '2', mi < 2], [3, '3', mi < 3]]) + '</div>' +
-        '<div class="rule-row"><div class="lab">Imposter hint</div>' + seg('hint', [['cat', 'Category'], ['none', 'Nothing'], ['decoy', 'Decoy']]) + '<div class="hint">' + hintTxt + '</div></div>' +
-        '<div class="rule-row"><div class="lab">Talk timer</div>' + seg('timer', [[0, 'Off'], [60, '1:00'], [120, '2:00'], [180, '3:00']]) + '</div>' +
-        '<div class="rule-row"><div class="lab">Voting</div>' + seg('vote', [['secret', 'Secret'], ['group', 'Group']]) + '<div class="hint">' + (r.vote === 'secret' ? 'Pass the phone, everyone votes in private.' : 'Argue it out, then tap who the group picked.') + '</div></div>' +
-      '</div>' +
-      '<div class="err" data-err></div>' +
-      '<button class="btn" data-start>' + (S.match && S.match.n > 0 && !S.match.done ? 'Start a new game' : 'Start the game') + ' ' + I.arrow + '</button>' +
-      (S.match && S.match.n > 0 && !S.match.done ? '<div class="center" style="margin-top:14px"><button class="small" data-resume style="border-bottom:1px solid">Keep going: case ' + (S.match.n + 1) + (S.match.len ? ' of ' + S.match.len : '') + ' (scores kept)</button></div>' : '')
+      caseFilesHtml('02') +
+      settingsBar(() => n, false, resume ? 'Start a new game' : 'Start the game',
+        resume ? '<div class="center" style="margin-top:10px"><button class="small" data-resume style="border-bottom:1px solid">Keep going: case ' + (S.match.n + 1) + (S.match.len ? ' of ' + S.match.len : '') + ' (scores kept)</button></div>' : ''),
+      'has-bar'
     );
     on(root, '[data-back]', 'click', () => { SFX.tap(); home(); });
     const inp = root.querySelector('[data-add] input');
@@ -176,133 +228,220 @@
       if (!v) return;
       if (S.players.length >= 12) return toast('12 agents max');
       if (S.players.some(p => p.toLowerCase() === v.toLowerCase())) return toast('Already on the list');
-      S.players.push(v); save(); SFX.stamp(); setup();
+      S.players.push(v); save(); SFX.stamp(); rerenderKeep(setup);
       document.querySelector('[data-add] input').focus();
     });
-    on(root, '[data-rm]', 'click', (e, el) => { const gone = S.players.splice(+el.dataset.rm, 1)[0]; delete S.photos[gone]; save(); SFX.tap(); setup(); });
-    on(root, '[data-cat]', 'click', (e, el) => {
-      const id = el.dataset.cat, i = S.picked.indexOf(id);
-      if (i >= 0) S.picked.splice(i, 1); else S.picked.push(id);
-      el.classList.toggle('on'); save(); i >= 0 ? SFX.paper() : SFX.stamp();
-    });
-    on(root, '[data-all]', 'click', () => {
-      const ids = shown.map(c => c.id), allOn = ids.every(id => S.picked.includes(id));
-      S.picked = allOn ? S.picked.filter(id => !ids.includes(id)) : S.picked.concat(ids.filter(id => !S.picked.includes(id)));
-      save(); SFX.paper(); const y = window.scrollY; setup(); window.scrollTo(0, y);
-    });
-    on(root, '[data-shelf]', 'click', (e, el) => { S.shelf = el.dataset.shelf; save(); SFX.tap(); const y = window.scrollY; setup(); window.scrollTo(0, y); });
+    on(root, '[data-rm]', 'click', (e, el) => { const gone = S.players.splice(+el.dataset.rm, 1)[0]; delete S.photos[gone]; save(); SFX.tap(); rerenderKeep(setup); });
     on(root, '[data-ph]', 'click', (e, el) => { SFX.tap(); photoMenu(S.players[+el.dataset.ph]); });
+    bindCaseFiles(root, setup, 'setup');
+    bindSettingsBar(root, () => S.players.length, setup);
     on(root, '[data-resume]', 'click', () => { if (!S.picked.length) return toast('Pick at least one case file'); SFX.stamp(); newRound(); });
-    on(root, '[data-mk]', 'click', () => { SFX.tap(); lab('setup'); });
-    on(root, '[data-seg] button', 'click', (e, el) => {
-      const key = el.parentNode.dataset.seg; let v = el.dataset.v;
-      if (key === 'imp' || key === 'timer' || key === 'len') v = +v;
-      S.rules[key] = v; save(); SFX.tap(); const y = window.scrollY; setup(); window.scrollTo(0, y);
-    });
     on(root, '[data-start]', 'click', () => {
       const err = root.querySelector('[data-err]');
-      if (S.players.length < 3) { err.textContent = 'Add at least 3 agents.'; SFX.lose(); return; }
+      if (S.players.length < 3) { err.textContent = 'Add at least 3 agents.'; SFX.lose(); window.scrollTo(0, 0); return; }
       if (!S.picked.length) { err.textContent = 'Pick at least one case file.'; SFX.lose(); return; }
       SFX.stamp();
-      S.match = { len: S.rules.len, n: 0, scores: {}, imp: {}, crew: {}, done: false };
+      S.match = newMatch(false);
       newRound();
     });
   }
+  const newMatch = online => ({ len: S.rules.len, n: 0, scores: {}, imp: {}, crew: {}, done: false, online: !!online });
 
-  // ================= ROUND =================
-  let R = null;
-  function newRound() {
-    const players = S.players.slice(), cats = S.picked.map(catById).filter(Boolean);
-    // pick category, then a word not used recently
+  // ================= ROUND CORE (shared) =================
+  const TWISTS = {
+    partners: { name: 'Partners in Crime', desc: 'Two imposters, and they know who each other is.' },
+    double: { name: 'Double Points', desc: 'Every point this case counts twice.' },
+    letter: { name: 'First Letter Leak', desc: 'The imposter knows the first letter of the word.' },
+    mystery: { name: 'Mystery File', desc: 'Nobody is told the category. Not even the crew.' },
+    speed: { name: 'Speed Round', desc: '30 seconds to give clues. Talk fast.' },
+    all: { name: 'Everyone\'s the Imposter', desc: 'There was no word. Every single agent was told they were the imposter.', secret: true }
+  };
+  // names: array of player names. Returns everything a case needs (pure data, safe to send online).
+  function makeRound(names, rules, caseIdx) {
+    const cats = S.picked.map(catById).filter(Boolean), n = names.length;
+    const rate = rules.twists === 'often' ? 0.4 : rules.twists === 'some' ? 0.2 : 0;
+    let twist = null;
+    if (caseIdx > 0 && Math.random() < rate) {
+      const pool = ['double', 'mystery', 'speed', 'all'];
+      if (n >= 5) pool.push('partners');
+      if (rules.hint !== 'decoy') pool.push('letter');
+      twist = pool[rnd(pool.length)];
+    }
     const cat = cats[rnd(cats.length)];
     let pool = cat.words.filter(w => !S.recent.includes(w));
     if (!pool.length) pool = cat.words.slice();
     const word = pool[rnd(pool.length)];
     const others = cat.words.filter(w => w !== word);
     const decoy = others.length ? others[rnd(others.length)] : word;
-    S.recent.push(word); if (S.recent.length > 80) S.recent = S.recent.slice(-80);
-    const imps = shuffle(players.map((_, i) => i)).slice(0, Math.min(S.rules.imp, maxImp(players.length)));
-    let start = rnd(players.length);
-    if (imps.includes(start) && S.rules.hint !== 'decoy') start = rnd(players.length); // imposter going first is rough; reroll once
-    const order = players.map((_, i) => (start + i) % players.length);
-    if (!S.match || S.match.done) S.match = { len: S.rules.len, n: 0, scores: {}, imp: {}, crew: {}, done: false };
-    R = { cats, players, cat, word, decoy, imps, order, lap: 1, idx: 0, votes: [], voter: 0, hint: S.rules.hint, timeLeft: S.rules.timer, accused: null };
+    S.recent.push(word); if (S.recent.length > 120) S.recent = S.recent.slice(-120);
+    let hint = rules.hint, impN = Math.min(rules.imp, maxImp(n));
+    if (twist === 'partners') { impN = 2; if (hint === 'decoy') hint = 'cat'; }
+    if (twist === 'all') { impN = n; hint = hint === 'decoy' ? 'cat' : hint; }
+    const imps = shuffle(names.map((_, i) => i)).slice(0, impN);
+    let start = rnd(n);
+    if (imps.includes(start) && twist !== 'all' && hint !== 'decoy') start = rnd(n);
+    const order = names.map((_, i) => (start + i) % n);
+    return {
+      cats, players: names.slice(), cat, word, decoy, imps, order, hint, twist,
+      mult: twist === 'double' ? 2 : 1, timer: twist === 'speed' ? 30 : rules.timer, noCat: twist === 'mystery',
+      lap: 1, clues: {}, accused: null
+    };
+  }
+  // what player i sees inside their envelope
+  function envelopeFor(r, i) {
+    const imp = r.imps.includes(i);
+    if (imp && r.hint !== 'decoy') {
+      const mates = r.imps.filter(k => k !== i).map(k => r.players[k]);
+      let lines = '';
+      if (!r.noCat && r.hint === 'cat') lines += '<span class="cat">Category: <b>' + esc(r.cat.name) + '</b></span>';
+      if (r.twist === 'letter') lines += '<span class="cat">Leak: it starts with <b>' + esc(r.word.charAt(0).toUpperCase()) + '</b></span>';
+      if (r.twist === 'partners') lines += '<span class="what">Your partner: <b>' + esc(mates.join(', ')) + '</b></span>';
+      else if (r.twist !== 'all' && r.imps.length > 1) lines += '<span class="what">There are ' + r.imps.length + ' imposters this case.</span>';
+      if (!lines || r.hint === 'none') lines += '<span class="what">' + (r.hint === 'none' || r.noCat ? 'No hint. Listen close and fake it.' : 'Blend in. Listen to the clues and fake it.') + '</span>';
+      return { imp: true, html: '<span class="kicker">Agent ' + esc(r.players[i]) + ', you are the</span><span class="stamp big">Imposter</span>' + lines };
+    }
+    const w = imp ? r.decoy : r.word;
+    return { imp: false, html: '<span class="kicker">The secret word is</span><span class="word">' + esc(w) + '</span>' +
+      (r.noCat ? '<span class="cat">Category: <b>[CLASSIFIED]</b></span>' : '<span class="cat">Category: <b>' + esc(r.cat.name) + '</b></span>') + '<span class="what">Don\'t say it. Don\'t make it obvious.</span>' };
+  }
+  // points for one case. outcome: crew | steal | escape | allimp
+  function scoreCase(r, outcome) {
+    return r.players.map((p, i) => {
+      const imp = r.imps.includes(i); let g = 0;
+      if (outcome === 'crew' && !imp) g = 1;
+      if (outcome === 'steal' && imp) g = 2;
+      if (outcome === 'escape' && imp) g = 3;
+      if (outcome === 'allimp' && i !== r.accused) g = 1;
+      return g * r.mult;
+    });
+  }
+  function applyCase(r, outcome, gains) {
+    const M = S.match;
+    r.players.forEach((p, i) => {
+      const imp = r.imps.includes(i), g = gains[i];
+      M.scores[p] = (M.scores[p] || 0) + g;
+      if (imp) M.imp[p] = (M.imp[p] || 0) + g; else M.crew[p] = (M.crew[p] || 0) + g;
+      S.scores[p] = (S.scores[p] || 0) + g;
+      const rs = S.rap[p] || (S.rap[p] = { cases: 0, imp: 0, impWin: 0, crew: 0, crewWin: 0, accused: 0, pts: 0, games: 0, wins: 0 });
+      rs.cases++; rs.pts += g;
+      if (i === r.accused) rs.accused++;
+      if (imp) { rs.imp++; if (outcome === 'escape' || outcome === 'steal' || (outcome === 'allimp' && i !== r.accused)) rs.impWin++; }
+      else { rs.crew++; if (outcome === 'crew') rs.crewWin++; }
+    });
+    M.n++; S.cases++;
+    if (outcome === 'escape' || outcome === 'steal') S.escaped++; else if (outcome === 'crew') S.caught++;
     save();
-    reveal();
+  }
+  function rapTitle(r) {
+    if (!r || r.cases < 3) return 'Rookie';
+    const ir = r.imp ? r.impWin / r.imp : 0, cr = r.crew ? r.crewWin / r.crew : 0;
+    if (r.wins >= 3) return 'Kingpin';
+    if (r.imp >= 3 && ir >= 0.6) return 'Master of Disguise';
+    if (r.crew >= 5 && cr >= 0.7) return 'Bloodhound';
+    if (r.accused / r.cases >= 0.4) return 'Always Sus';
+    if (r.imp >= 3 && ir <= 0.2) return 'Bad Liar';
+    return 'Field Agent';
+  }
+
+  // ================= LOCAL ROUND =================
+  let R = null;
+  function newRound() {
+    if (!S.match || S.match.done || S.match.online) S.match = newMatch(false);
+    R = makeRound(S.players, S.rules, S.match.n);
+    R.idx = 0; R.votes = []; R.voter = 0; R.timeLeft = R.timer;
+    save();
+    if (R.twist && !TWISTS[R.twist].secret) twistIntro(R, reveal); else reveal();
   }
   const isImp = i => R.imps.includes(i);
-
-  // ---------- reveal (pass the phone) ----------
-  function reveal() {
-    const i = R.idx, name = R.players[i], last = i === R.players.length - 1;
-    const dots = R.players.map((_, k) => '<i class="' + (k < i ? 'd' : k === i ? 'c' : '') + '"></i>').join('');
-    let inner;
-    if (isImp(i) && R.hint !== 'decoy') {
-      inner = '<span class="kicker">Agent ' + esc(name) + ', you are the</span><span class="stamp big">Imposter</span>' +
-        (R.hint === 'cat' ? '<span class="cat">Category: <b>' + esc(R.cat.name) + '</b></span><span class="what">Blend in. Listen to the clues and fake it.</span>'
-          : '<span class="what">No hint. Nothing. Listen close and fake it.</span>') +
-        (R.imps.length > 1 ? '<span class="what">There are ' + R.imps.length + ' imposters this case.</span>' : '');
-    } else {
-      const w = isImp(i) ? R.decoy : R.word;
-      inner = '<span class="kicker">The secret word is</span><span class="word">' + esc(w) + '</span>' +
-        '<span class="cat">Category: <b>' + esc(R.cat.name) + '</b></span><span class="what">Don\'t say it. Don\'t make it obvious.</span>';
-    }
+  function twistIntro(r, next) {
+    const t = TWISTS[r.twist];
     const root = render(
-      strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>BRIEFING ' + (i + 1) + ' / ' + R.players.length + '</span>') +
-      '<div class="progress-dots">' + dots + '</div>' +
-      '<div class="pass-to">' + (photo(name) ? polaroid(name) : '') + '<span class="kicker" style="display:block">Hand the phone to</span><span class="marker">' + esc(name) + '</span></div>' +
-      '<div class="envelope" data-env>' +
-        '<div class="env-in"></div>' +
-        '<div class="env-paper">' + inner + '</div>' +
-        '<div class="env-body"><div class="addr">CONFIDENTIAL<br>FOR: ' + esc(name.toUpperCase()) + '<br>CASE ' + caseNo() + '</div><div class="post">SUS</div><div class="lbl">Hold the seal to open</div><div class="lbl2">Let go and it seals back up</div></div>' +
-        '<div class="env-flap"></div>' +
-        '<div class="env-seal">' + I.print + '</div>' +
-      '</div>' +
-      '<div class="below-env" data-below><div class="small center" style="width:100%">Only ' + esc(name) + ' looks. Tilt the phone away from everyone.</div></div>'
+      strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>BULLETIN</span>') +
+      '<div class="verdict"><div class="was">Breaking news</div><span class="stamp big thud">Twist</span>' +
+      '<div class="who" style="font-size:clamp(30px,10vw,46px)">' + t.name + '</div><p class="line">' + t.desc + '</p></div>' +
+      '<div style="margin-top:26px"><button class="btn red" data-go>Got it ' + I.arrow + '</button></div>'
     );
-    const env = root.querySelector('[data-env]'), below = root.querySelector('[data-below]');
-    let seenT = null, seen = false, isOpen = false;
+    SFX.sting(); setTimeout(() => SFX.stamp(), 120);
+    on(root, '[data-go]', 'click', () => { SFX.tap(); next(); });
+  }
+  function envelopeHtml(name, inner) {
+    return '<div class="envelope" data-env>' +
+      '<div class="env-in"></div>' +
+      '<div class="env-paper">' + inner + '</div>' +
+      '<div class="env-body"><div class="addr">CONFIDENTIAL<br>FOR: ' + esc(name.toUpperCase()) + '<br>CASE ' + caseNo() + '</div><div class="post">SUS</div><div class="lbl">Hold the seal to open</div><div class="lbl2">Let go and it seals back up</div></div>' +
+      '<div class="env-flap"></div>' +
+      '<div class="env-seal">' + I.print + '</div>' +
+    '</div>';
+  }
+  // hold-to-open behavior. onSeen fires once after the paper was out for a moment and they let go.
+  function bindEnvelope(root, isImpView, onSeen) {
+    const env = root.querySelector('[data-env]');
+    let seenT = null, seen = false, isOpen = false, fired = false;
     const open = e => {
       if (e) e.preventDefault();
       if (isOpen) return; isOpen = true;
       env.classList.add('open'); SFX.paper();
-      if (isImp(i) && R.hint !== 'decoy') setTimeout(() => { if (isOpen) SFX.sting(); }, 180);
+      if (isImpView) setTimeout(() => { if (isOpen) SFX.sting(); }, 220);
       seenT = setTimeout(() => { seen = true; }, 700);
     };
     const close = () => {
       if (!isOpen) return; isOpen = false;
       env.classList.remove('open'); clearTimeout(seenT);
-      if (seen && !below.querySelector('.btn')) {
-        below.innerHTML = '<button class="btn" data-next>' + (last ? 'Everyone\'s briefed' : 'Got it. Pass it on') + I.arrow + '</button>';
-        below.querySelector('[data-next]').addEventListener('click', () => {
-          SFX.tap();
-          if (last) interro(); else { R.idx++; reveal(); }
-        });
-      }
+      if (seen && !fired) { fired = true; onSeen(); }
     };
     env.addEventListener('pointerdown', open);
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => env.addEventListener(t, close));
     env.addEventListener('contextmenu', e => e.preventDefault());
     const kd = e => { if (e.code === 'Space' && !e.repeat) open(e); }, ku = e => { if (e.code === 'Space') close(); };
     document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
-    R._unkeys = () => { document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); };
+    unkeys = () => { document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); };
+  }
+  let unkeys = null;
+
+  function reveal() {
+    const i = R.idx, name = R.players[i], last = i === R.players.length - 1;
+    const dots = R.players.map((_, k) => '<i class="' + (k < i ? 'd' : k === i ? 'c' : '') + '"></i>').join('');
+    const ev = envelopeFor(R, i);
+    const root = render(
+      strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>BRIEFING ' + (i + 1) + ' / ' + R.players.length + '</span>') +
+      '<div class="progress-dots">' + dots + '</div>' +
+      '<div class="pass-to">' + (photo(name) ? polaroid(name) : '') + '<span class="kicker" style="display:block">Hand the phone to</span><span class="marker">' + esc(name) + '</span></div>' +
+      envelopeHtml(name, ev.html) +
+      '<div class="below-env" data-below><div class="small center" style="width:100%">Only ' + esc(name) + ' looks. Tilt the phone away from everyone.</div></div>'
+    );
+    const below = root.querySelector('[data-below]');
+    bindEnvelope(root, ev.imp, () => {
+      below.innerHTML = '<button class="btn" data-next>' + (last ? 'Everyone\'s briefed' : 'Got it. Pass it on') + I.arrow + '</button>';
+      below.querySelector('[data-next]').addEventListener('click', () => { SFX.tap(); if (last) interro(); else { R.idx++; reveal(); } });
+    });
   }
 
   // ---------- interrogation (clues) ----------
+  const clueKey = (lap, i) => lap + ':' + i;
+  function cluesOf(r, i) { const out = []; for (let l = 1; l <= r.lap; l++) { const c = r.clues[clueKey(l, i)]; if (c) out.push(c); } return out; }
   function interro() {
-    if (R._unkeys) { R._unkeys(); R._unkeys = null; }
-    const T = S.rules.timer;
-    const order = R.order.map(i => R.players[i]);
+    if (unkeys) { unkeys(); unkeys = null; }
+    const T = R.timer, board = S.rules.board === 'on';
     const fmt = s => Math.floor(s / 60) + ':' + pad(s % 60);
     const root = render(
-      strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span class="lap">Lap ' + R.lap + '</span>') +
+      strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span class="lap">Lap ' + R.lap + (R.twist === 'double' ? ' &middot; x2' : '') + '</span>') +
       '<h2 class="h">Inter&shy;rogation</h2>' +
-      '<p class="lede">Go in this order. Each agent says <b>one word</b> about the secret word. Category: <span class="hl">' + esc(R.cat.name) + '</span></p>' +
+      '<p class="lede">Go in this order. Each agent says <b>one word</b> about the secret word.' + (R.noCat ? ' Category: <span class="hl">CLASSIFIED</span>' : ' Category: <span class="hl">' + esc(R.cat.name) + '</span>') + (board ? ' Type each clue as they say it.' : '') + '</p>' +
       (T ? '<div class="timer" data-timer><span class="t" data-t>' + fmt(R.timeLeft) + '</span><div class="bar"><i data-bar style="width:' + (R.timeLeft / T * 100) + '%"></i></div><button class="tb" data-tt aria-label="Start timer">' + I.play + '</button></div>' : '') +
-      '<ol class="order">' + order.map((p, k) => '<li><span class="nm">' + esc(p) + '</span>' + (k === 0 ? '<span class="stamp blue">Starts</span>' : '') + '</li>').join('') + '</ol>' +
+      '<ol class="order' + (board ? ' board-on' : '') + '">' + R.order.map((pi, k) => {
+        const p = R.players[pi], prev = [];
+        for (let l = 1; l < R.lap; l++) { const c = R.clues[clueKey(l, pi)]; if (c) prev.push(c); }
+        return '<li>' + (board ? thumb(p) : '') + '<span class="nm">' + esc(p) + (prev.length ? '<span class="prev">' + prev.map(esc).join(' / ') + '</span>' : '') + '</span>' + (k === 0 ? '<span class="stamp blue">Starts</span>' : '') +
+          (board ? '<input class="clue-in" data-clue="' + pi + '" maxlength="24" placeholder="clue" autocomplete="off" enterkeyhint="next" value="' + esc(R.clues[clueKey(R.lap, pi)] || '') + '">' : '') + '</li>';
+      }).join('') + '</ol>' +
       '<div class="row" style="margin-top:22px"><button class="btn ghost" data-lap>' + I.reset + 'Another lap</button></div>' +
       '<div style="margin-top:14px"><button class="btn red" data-vote>Call the vote ' + I.arrow + '</button></div>'
     );
+    const ins = [...root.querySelectorAll('[data-clue]')];
+    ins.forEach((el, k) => {
+      el.addEventListener('input', () => { const v = el.value.replace(/\s+/g, ' ').trim(); if (v) R.clues[clueKey(R.lap, +el.dataset.clue)] = v; else delete R.clues[clueKey(R.lap, +el.dataset.clue)]; });
+      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); SFX.type(); if (ins[k + 1]) ins[k + 1].focus(); else el.blur(); } });
+    });
     on(root, '[data-lap]', 'click', () => { SFX.paper(); R.lap++; R.order.push(R.order.shift()); interro(); });
     on(root, '[data-vote]', 'click', () => { SFX.stamp(); R.votes = []; R.voter = 0; S.rules.vote === 'group' ? groupVote() : passVote(); });
     if (T) {
@@ -324,24 +463,26 @@
   }
 
   // ---------- voting ----------
-  function lineup(ids, opts) {
+  // r = round, ids = which players to show, opts: me, sel, tally
+  function lineupFor(r, ids, opts) {
     opts = opts || {};
     return '<div class="lineup">' + ids.map(i => {
-      const t = opts.tally ? (opts.tally[i] || 0) : 0;
-      const pic = photo(R.players[i]);
-      return '<button class="mug' + (pic ? ' has-ph' : '') + (i === opts.me ? ' me' : '') + (opts.sel === i ? ' on' : '') + (opts.out && opts.out.includes(i) ? ' out' : '') + '" data-mug="' + i + '">' +
-        (pic ? phImg(R.players[i]) : '') + '<span class="ht">6\'<br>5\'<br>4\'</span>' + (pic ? '' : I.sil) +
+      const t = opts.tally ? (opts.tally[i] || 0) : 0, nm = r.players[i], pic = photo(nm), cl = cluesOf(r, i);
+      return '<button class="mug' + (pic ? ' has-ph' : '') + (i === opts.me ? ' me' : '') + (opts.sel === i ? ' on' : '') + '" data-mug="' + i + '">' +
+        (pic ? phImg(nm) : '') + '<span class="ht">6\'<br>5\'<br>4\'</span>' + (pic ? '' : I.sil) +
         (opts.tally ? '<span class="tally">' + (t ? tallyMarks(t) : '') + '</span>' : '') +
-        '<span class="plate"><span class="no">NO. ' + pad(i + 1) + '</span><span class="nm">' + esc(R.players[i]) + '</span></span></button>';
+        (cl.length ? '<span class="said">' + cl.map(esc).join(' / ') + '</span>' : '') +
+        '<span class="plate"><span class="no">NO. ' + pad(i + 1) + '</span><span class="nm">' + esc(nm) + '</span></span></button>';
     }).join('') + '</div>';
   }
+  const lineup = (ids, opts) => lineupFor(R, ids, opts);
   function tallyMarks(n) { let s = ''; while (n >= 5) { s += '<s>||||</s> '; n -= 5; } return s + '|'.repeat(n); }
 
   function passVote() {
     const v = R.voter, name = R.players[v];
     const root = render(
       strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>VOTE ' + (v + 1) + ' / ' + R.players.length + '</span>') +
-      '<div class="pass-to" style="margin-top:40px">' + (photo(name) ? polaroid(name) : '') + '<span class="kicker" style="display:block">Secret vote. Hand the phone to</span><span class="marker">' + esc(name) + '</span></div>' +
+      '<div class="pass-to" style="margin-top:20px">' + (photo(name) ? polaroid(name) : '') + '<span class="kicker" style="display:block">Secret vote. Hand the phone to</span><span class="marker">' + esc(name) + '</span></div>' +
       '<p class="lede center" style="margin:16px 0 40px">Nobody else looks.</p>' +
       '<button class="btn" data-me>I\'m ' + esc(name) + I.arrow + '</button>'
     );
@@ -349,12 +490,11 @@
   }
   function pickVote() {
     const v = R.voter; let sel = null;
-    const ids = R.players.map((_, i) => i);
     const root = render(
       strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>VOTE ' + (v + 1) + ' / ' + R.players.length + '</span>') +
       '<h2 class="h">Who\'s the<br>imposter?</h2>' +
       '<p class="lede"><span class="marker" style="font-size:18px">' + esc(R.players[v]) + '</span>, tap your suspect.</p>' +
-      '<div data-l>' + lineup(ids, { me: v }) + '</div>' +
+      lineup(R.players.map((_, i) => i), { me: v }) +
       '<div style="margin-top:20px"><button class="btn red" data-lock disabled>Lock it in</button></div>'
     );
     const lock = root.querySelector('[data-lock]');
@@ -386,11 +526,10 @@
     });
     lock.addEventListener('click', () => { SFX.stamp(); R.accused = sel; verdict(); });
   }
+  function tallyOf(votes) { const t = {}; votes.forEach(i => { t[i] = (t[i] || 0) + 1; }); const max = Math.max.apply(null, Object.values(t)); return { t, top: Object.keys(t).filter(k => t[k] === max).map(Number) }; }
   function tallyUp() {
-    const t = {}; R.votes.forEach(i => { t[i] = (t[i] || 0) + 1; });
+    const { t, top } = tallyOf(R.votes);
     R.tally = t;
-    const max = Math.max.apply(null, Object.values(t));
-    const top = Object.keys(t).filter(k => t[k] === max).map(Number);
     const root = render(
       strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>THE COUNT</span>') +
       '<h2 class="h">The<br>votes</h2>' +
@@ -402,8 +541,38 @@
   }
 
   // ---------- verdict ----------
+  // Builds the verdict HTML for any round (used by online too). Returns {html, outcome|null, needsGuess}
+  function verdictView(r) {
+    const a = r.accused, caught = r.imps.includes(a), pa = photo(r.players[a]);
+    const impNames = r.imps.map(i => r.players[i]), others = r.imps.filter(i => i !== a).map(i => r.players[i]);
+    let html = '<div class="verdict"><div class="was">The accused</div>';
+    if (r.twist === 'all') {
+      html += (pa ? '<div class="photo-wrap" style="margin-top:10px">' + polaroid(r.players[a], 'big') + '<span class="stamp big thud">Twist</span></div>' : '') +
+        '<div class="who">' + esc(r.players[a]) + '</div><div class="was">was the imposter. So was everyone else.</div>' + (pa ? '' : '<span class="stamp big thud">Twist</span>') +
+        '<p class="line"><b>' + TWISTS.all.name + '.</b> There was no secret word. Everyone got the imposter envelope and bluffed at each other.</p>' +
+        '<p class="line">Everyone except <b>' + esc(r.players[a]) + '</b> gets a point for surviving.</p></div>';
+      return { html, outcome: 'allimp' };
+    }
+    html += (pa ? '<div class="photo-wrap" style="margin-top:10px">' + polaroid(r.players[a], 'big') + '<span class="stamp big thud' + (caught ? '' : ' blue') + '">' + (caught ? 'Caught' : 'Wrong guy') + '</span></div>' : '') + '<div class="who">' + esc(r.players[a]) + '</div>';
+    if (caught) {
+      html += '<div class="was">was the imposter</div>' + (pa ? '' : '<span class="stamp big thud">Caught</span>');
+      if (others.length) html += '<p class="line">The other imposter' + (others.length > 1 ? 's were ' : ' was ') + '<b>' + others.map(esc).join(' and ') + '</b>.</p>';
+      if (r.hint === 'decoy') {
+        html += '<p class="line">They had a decoy word and didn\'t know it.</p>' +
+          '<div class="row" style="gap:10px;margin-top:4px"><div class="wordcard"><span class="kicker">Real word</span><span class="w">' + esc(r.word) + '</span></div><div class="wordcard" style="transform:rotate(1.5deg)"><span class="kicker">Decoy</span><span class="w">' + esc(r.decoy) + '</span></div></div></div>';
+        return { html, outcome: 'crew' };
+      }
+      html += '<p class="line"><b>' + esc(r.players[a]) + '</b> gets one last chance. Guess the word and steal the win.</p></div>';
+      return { html, outcome: null, needsGuess: true };
+    }
+    html += '<div class="was">was innocent</div>' + (pa ? '' : '<span class="stamp big blue thud">Wrong guy</span>') +
+      '<p class="line">The imposter' + (impNames.length > 1 ? 's were ' : ' was ') + '<b>' + impNames.map(esc).join(' and ') + '</b>. They got away.</p>' +
+      '<div class="wordcard"><span class="kicker">The word was</span><span class="w">' + esc(r.word) + '</span></div>' +
+      (r.hint === 'decoy' ? '<p class="line">Their decoy word was <b>' + esc(r.decoy) + '</b>.</p>' : '') + '</div>';
+    return { html, outcome: 'escape' };
+  }
   function verdict() {
-    const a = R.accused, caught = isImp(a);
+    const a = R.accused;
     const root = render(
       strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>VERDICT</span>') +
       '<div class="verdict"><div class="was">The accused</div>' + (photo(R.players[a]) ? '<div style="margin-top:10px">' + polaroid(R.players[a], 'big') + '</div>' : '') + '<div class="who">' + esc(R.players[a]) + '</div><div class="drum"><span class="dots">. . .</span></div></div>'
@@ -411,122 +580,112 @@
     SFX.paper();
     setTimeout(() => {
       if (!root.isConnected) return;
-      const impNames = R.imps.map(i => R.players[i]);
-      const others = R.imps.filter(i => i !== a).map(i => R.players[i]);
-      const pa = photo(R.players[a]);
-      let html = '<div class="verdict"><div class="was">The accused</div>' + (pa ? '<div class="photo-wrap" style="margin-top:10px">' + polaroid(R.players[a], 'big') + '<span class="stamp big thud' + (caught ? '' : ' blue') + '">' + (caught ? 'Caught' : 'Wrong guy') + '</span></div>' : '') + '<div class="who">' + esc(R.players[a]) + '</div>';
-      if (caught) {
-        html += '<div class="was">was the imposter</div>' + (pa ? '' : '<span class="stamp big thud">Caught</span>');
-        if (others.length) html += '<p class="line">The other imposter' + (others.length > 1 ? 's were ' : ' was ') + '<b>' + others.map(esc).join(' and ') + '</b>.</p>';
-        if (R.hint === 'decoy') {
-          html += '<p class="line">They had a decoy word and didn\'t know it.</p>' +
-            '<div class="row" style="gap:10px;margin-top:4px"><div class="wordcard"><span class="kicker">Real word</span><span class="w">' + esc(R.word) + '</span></div><div class="wordcard" style="transform:rotate(1.5deg)"><span class="kicker">Decoy</span><span class="w">' + esc(R.decoy) + '</span></div></div>' +
-            '</div><div style="margin-top:24px"><button class="btn" data-res="crew">Close the case ' + I.arrow + '</button></div>';
-        } else {
-          html += '<p class="line"><b>' + esc(R.players[a]) + '</b> gets one last chance. Guess the word and steal the win.</p></div>' +
-            '<div style="margin-top:24px"><button class="btn red" data-guess>Last chance ' + I.arrow + '</button></div>';
-        }
-      } else {
-        html += '<div class="was">was innocent</div>' + (pa ? '' : '<span class="stamp big blue thud">Wrong guy</span>') +
-          '<p class="line">The imposter' + (impNames.length > 1 ? 's were ' : ' was ') + '<b>' + impNames.map(esc).join(' and ') + '</b>. They got away.</p>' +
-          '<div class="wordcard"><span class="kicker">The word was</span><span class="w">' + esc(R.word) + '</span></div>' +
-          (R.hint === 'decoy' ? '<p class="line">Their decoy word was <b>' + esc(R.decoy) + '</b>.</p>' : '') +
-          '</div><div style="margin-top:24px"><button class="btn" data-res="escape">See the scores ' + I.arrow + '</button></div>';
-      }
-      root.innerHTML = root.innerHTML.replace(/<div class="verdict">[\s\S]*$/, '') + html;
-      SFX.stamp(); setTimeout(() => caught ? SFX.win() : SFX.lose(), 250);
+      const v = verdictView(R);
+      const good = v.outcome === 'crew' || v.needsGuess;
+      root.innerHTML = root.innerHTML.replace(/<div class="verdict">[\s\S]*$/, '') + v.html +
+        '<div style="margin-top:24px">' + (v.needsGuess ? '<button class="btn red" data-guess>Last chance ' + I.arrow + '</button>' : '<button class="btn" data-res="' + v.outcome + '">See the scores ' + I.arrow + '</button>') + '</div>';
+      SFX.stamp(); setTimeout(() => good ? SFX.win() : SFX.lose(), 250);
       if (navigator.vibrate) navigator.vibrate(60);
       on(root, '[data-guess]', 'click', () => { SFX.tap(); guess(); });
       on(root, '[data-res]', 'click', (e, el) => { SFX.tap(); results(el.dataset.res); });
     }, 1700);
   }
 
-  function guess() {
-    // Category hint: 8 choices from the known category.
-    // No hint: pick one of the case files that were in play, then any word in it.
-    const blind = R.hint === 'none';
-    let cat = blind ? (R.cats.length > 1 ? null : R.cats[0]) : R.cat;
+  // Last-chance picker (used by online too). onPick(catId, word) -> returns ok boolean.
+  function guessPicker(root, r, onPick) {
+    const blind = r.hint === 'none' || r.noCat;
+    let cat = blind ? (r.cats.length > 1 ? null : r.cats[0]) : r.cat;
     let done = false;
+    const pick = root.querySelector('[data-pick]');
+    function paint() {
+      if (!cat) {
+        pick.innerHTML = '<div class="guess-step"><span>Step 1 of 2: which case file?</span></div>' +
+          '<div class="guess-cats">' + r.cats.map((c, k) => '<button class="folder' + (c.lab ? ' lab' : '') + '" data-gc="' + k + '"><div class="body"><span class="code">' + esc(c.tag || 'LAB') + '</span><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.words.length + ' words</span></div></button>').join('') + '</div>';
+        on(pick, '[data-gc]', 'click', (e, el) => { SFX.paper(); cat = r.cats[+el.dataset.gc]; paint(); window.scrollTo(0, 0); });
+        return;
+      }
+      const words = blind ? cat.words.slice().sort((a, b) => a.localeCompare(b)) : shuffle([r.word].concat(shuffle(cat.words.filter(w => w !== r.word)).slice(0, 7)));
+      pick.innerHTML = (blind ? '<div class="guess-step"><span>' + (r.cats.length > 1 ? 'Step 2 of 2: ' : '') + esc(cat.name) + '</span>' + (r.cats.length > 1 ? '<button data-backcat>Change file</button>' : '') + '</div>' : '') +
+        '<div class="guess-grid' + (blind ? ' all' : '') + '">' + words.map(w => '<button data-w="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>';
+      on(pick, '[data-backcat]', 'click', () => { if (done) return; SFX.tap(); cat = null; paint(); });
+      on(pick, '[data-w]', 'click', (e, el) => {
+        if (done) return; done = true;
+        const ok = el.dataset.w === r.word && cat.id === r.cat.id;
+        el.classList.add(ok ? 'right' : 'wrong');
+        if (!ok) pick.querySelectorAll('[data-w]').forEach(b => { if (b.dataset.w === r.word && cat.id === r.cat.id) b.classList.add('right'); });
+        const bc = pick.querySelector('[data-backcat]'); if (bc) bc.remove();
+        ok ? SFX.sting() : SFX.stamp();
+        onPick(cat.id, el.dataset.w, ok);
+      });
+    }
+    paint();
+  }
+  function guessResultHtml(r, ok) {
+    const blind = r.hint === 'none' || r.noCat;
+    return '<div class="verdict" style="margin-top:6px"><span class="stamp big thud' + (ok ? '' : ' ink') + '">' + (ok ? 'Stolen' : 'Case closed') + '</span>' +
+      '<p class="line">' + (ok ? 'The imposter figured it out from your clues. Too obvious.' : 'Wrong. The word was <b>' + esc(r.word) + '</b>' + (blind ? ' from ' + esc(r.cat.name) : '') + '. The crew wins this one.') + '</p></div>';
+  }
+  function guess() {
+    const blind = R.hint === 'none' || R.noCat;
     const root = render(
       strip('<span>CASE NO. <b>' + caseNo() + '</b></span>', '<span>LAST CHANCE</span>') +
       '<h2 class="h">Name the<br>word</h2>' +
       '<p class="lede"><span class="marker" style="font-size:18px">' + esc(R.players[R.accused]) + '</span>, everyone heard the clues. One guess.' + (blind ? '' : ' Category: <span class="hl">' + esc(R.cat.name) + '</span>') + '</p>' +
       '<div data-pick></div><div data-out></div>'
     );
-    const pick = root.querySelector('[data-pick]');
-    function paint() {
-      if (!cat) {
-        pick.innerHTML = '<div class="guess-step"><span>Step 1 of 2: which case file?</span></div>' +
-          '<div class="guess-cats">' + R.cats.map((c, k) => '<button class="folder' + (c.lab ? ' lab' : '') + '" data-gc="' + k + '"><div class="body"><span class="code">' + esc(c.tag || 'LAB') + '</span><span class="nm">' + esc(c.name) + '</span><span class="cnt">' + c.words.length + ' words</span></div></button>').join('') + '</div>';
-        on(pick, '[data-gc]', 'click', (e, el) => { SFX.paper(); cat = R.cats[+el.dataset.gc]; paint(); window.scrollTo(0, 0); });
-        return;
-      }
-      const words = blind ? cat.words.slice().sort((a, b) => a.localeCompare(b)) : shuffle([R.word].concat(shuffle(cat.words.filter(w => w !== R.word)).slice(0, 7)));
-      pick.innerHTML = (blind ? '<div class="guess-step"><span>' + (R.cats.length > 1 ? 'Step 2 of 2: ' : '') + esc(cat.name) + '</span>' + (R.cats.length > 1 ? '<button data-backcat>Change file</button>' : '') + '</div>' : '') +
-        '<div class="guess-grid' + (blind ? ' all' : '') + '">' + words.map(w => '<button data-w="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>';
-      on(pick, '[data-backcat]', 'click', () => { if (done) return; SFX.tap(); cat = null; paint(); });
-      on(pick, '[data-w]', 'click', (e, el) => {
-        if (done) return; done = true;
-        const ok = el.dataset.w === R.word && cat.id === R.cat.id;
-        el.classList.add(ok ? 'right' : 'wrong');
-        if (!ok) pick.querySelectorAll('[data-w]').forEach(b => { if (b.dataset.w === R.word && cat.id === R.cat.id) b.classList.add('right'); });
-        const bc = pick.querySelector('[data-backcat]'); if (bc) bc.remove();
-        ok ? SFX.sting() : SFX.stamp();
-        root.querySelector('[data-out]').innerHTML = '<div class="verdict" style="margin-top:6px"><span class="stamp big thud' + (ok ? '' : ' ink') + '">' + (ok ? 'Stolen' : 'Case closed') + '</span>' +
-          '<p class="line">' + (ok ? 'The imposter figured it out from your clues. Too obvious.' : 'Wrong. The word was <b>' + esc(R.word) + '</b>' + (blind ? ' from ' + esc(R.cat.name) : '') + '. The crew wins this one.') + '</p></div>' +
-          '<div style="margin-top:18px"><button class="btn" data-res>See the scores ' + I.arrow + '</button></div>';
-        root.querySelector('[data-res]').addEventListener('click', () => { SFX.tap(); results(ok ? 'steal' : 'crew'); });
-        setTimeout(() => root.querySelector('[data-res]').scrollIntoView({ behavior: 'smooth', block: 'end' }), 100);
-      });
-    }
-    paint();
+    guessPicker(root, R, (cid, w, ok) => {
+      root.querySelector('[data-out]').innerHTML = guessResultHtml(R, ok) + '<div style="margin-top:18px"><button class="btn" data-res>See the scores ' + I.arrow + '</button></div>';
+      root.querySelector('[data-res]').addEventListener('click', () => { SFX.tap(); results(ok ? 'steal' : 'crew'); });
+      setTimeout(() => root.querySelector('[data-res]').scrollIntoView({ behavior: 'smooth', block: 'end' }), 100);
+    });
   }
 
   // ---------- results ----------
-  function results(outcome) {
-    const M = S.match, gain = {};
-    R.players.forEach((p, i) => {
-      let g = 0;
-      if (outcome === 'crew' && !isImp(i)) g = 1;
-      if (outcome === 'steal' && isImp(i)) g = 2;
-      if (outcome === 'escape' && isImp(i)) g = 3;
-      gain[p] = g;
-      M.scores[p] = (M.scores[p] || 0) + g;
-      if (isImp(i)) M.imp[p] = (M.imp[p] || 0) + g; else M.crew[p] = (M.crew[p] || 0) + g;
-      S.scores[p] = (S.scores[p] || 0) + g;
-    });
-    M.n++; S.cases++;
-    if (outcome === 'escape' || outcome === 'steal') S.escaped++; else S.caught++;
-    const over = M.len && M.n >= M.len;
-    save();
-    const imps = new Set(R.imps.map(i => R.players[i]));
-    const ranked = R.players.slice().sort((a, b) => (M.scores[b] || 0) - (M.scores[a] || 0));
-    const head = { crew: ['Crew', 'wins'], steal: ['Imposter', 'steals it'], escape: ['Imposter', 'wins'] }[outcome];
+  // Scoreboard HTML for any round. gains = array by player index.
+  function resultsView(r, outcome, gains) {
+    const M = S.match, over = M.len && M.n >= M.len;
+    const imps = new Set(r.imps.map(i => r.players[i]));
+    const ranked = r.players.map((p, i) => i).sort((a, b) => (M.scores[r.players[b]] || 0) - (M.scores[r.players[a]] || 0));
+    const head = { crew: ['Crew', 'wins'], steal: ['Imposter', 'steals it'], escape: ['Imposter', 'wins'], allimp: ['Nobody', 'had the word'] }[outcome];
     const bar = M.len ? '<div class="match-bar">' + Array.from({ length: M.len }, (_, k) => '<i class="' + (k < M.n - 1 ? 'd' : k === M.n - 1 ? 'c' : '') + '"></i>').join('') + '</div>' : '';
-    const root = render(
-      strip('<span>CASE <b>' + M.n + (M.len ? ' / ' + M.len : '') + '</b> CLOSED</span>', '<span>' + (over ? 'FINAL CASE' : 'SCORES') + '</span>') + bar +
-      '<h2 class="h">' + head[0] + '<br><span style="color:var(--red)">' + head[1] + '</span></h2>' +
-      '<p class="lede">The word was <span class="hl"><b>' + esc(R.word) + '</b></span> from ' + esc(R.cat.name) + '.</p>' +
-      '<ol class="board">' + ranked.map((p, k) => '<li><span class="rk">' + (k + 1) + '</span>' + thumb(p) + '<span class="nm">' + esc(p) + (imps.has(p) ? '<br><span class="role">IMPOSTER</span>' : '') + '</span><span class="pl">' + (gain[p] ? '+' + gain[p] : '') + '</span><span class="pts">' + (M.scores[p] || 0) + '</span></li>').join('') + '</ol>' +
+    return {
+      over,
+      html: strip('<span>CASE <b>' + M.n + (M.len ? ' / ' + M.len : '') + '</b> CLOSED</span>', '<span>' + (over ? 'FINAL CASE' : 'SCORES') + '</span>') + bar +
+        '<h2 class="h">' + head[0] + '<br><span style="color:var(--red)">' + head[1] + '</span></h2>' +
+        '<p class="lede">' + (outcome === 'allimp' ? 'Twist case. ' : 'The word was <span class="hl"><b>' + esc(r.word) + '</b></span> from ' + esc(r.cat.name) + '. ') + (r.mult > 1 ? '<b>Double points.</b>' : '') + '</p>' +
+        '<ol class="board">' + ranked.map((i, k) => { const p = r.players[i]; return '<li><span class="rk">' + (k + 1) + '</span>' + thumb(p) + '<span class="nm">' + esc(p) + (imps.has(p) && outcome !== 'allimp' ? '<br><span class="role">IMPOSTER</span>' : '') + '</span><span class="pl">' + (gains[i] ? '+' + gains[i] : '') + '</span><span class="pts">' + (M.scores[p] || 0) + '</span></li>'; }).join('') + '</ol>'
+    };
+  }
+  function results(outcome) {
+    const gains = scoreCase(R, outcome);
+    applyCase(R, outcome, gains);
+    const M = S.match, v = resultsView(R, outcome, gains);
+    const root = render(v.html +
       '<div class="stack" style="margin-top:22px">' +
-        (over ? '<button class="btn red" data-win>' + I.crown + 'Reveal the winner</button>'
+        (v.over ? '<button class="btn red" data-win>' + I.crown + 'Reveal the winner</button>'
           : '<button class="btn" data-next>Next case' + (M.len ? ' (' + (M.n + 1) + ' of ' + M.len + ')' : '') + ' ' + I.arrow + '</button>' +
             (M.len ? '' : '<button class="btn ghost" data-win>' + I.crown + 'End game + crown a winner</button>')) +
         '<div class="row"><button class="btn ghost" data-setup>Change setup</button><button class="btn ghost" data-home>Home</button></div>' +
       '</div>'
     );
     on(root, '[data-next]', 'click', () => { SFX.stamp(); newRound(); });
-    on(root, '[data-win]', 'click', () => { SFX.stamp(); M.done = true; save(); winner(); });
+    on(root, '[data-win]', 'click', () => { SFX.stamp(); winner(R.players, { again: () => { S.match = newMatch(false); save(); newRound(); }, setup, home }); });
     on(root, '[data-setup]', 'click', () => { SFX.tap(); setup(); });
     on(root, '[data-home]', 'click', () => { SFX.tap(); home(); });
   }
 
-  // ---------- winner reveal ----------
-  function winner() {
-    const M = S.match, players = R ? R.players : Object.keys(M.scores);
+  // ---------- winner reveal (shared) ----------
+  // nav: {again, setup, home} callbacks; any can be null to hide the button
+  function winner(players, nav) {
+    const M = S.match;
     const sc = p => M.scores[p] || 0;
     const ranked = players.slice().sort((a, b) => sc(b) - sc(a));
     const top = sc(ranked[0]), champs = ranked.filter(p => sc(p) === top);
+    if (!M.done) {
+      M.done = true;
+      players.forEach(p => { const r = S.rap[p] || (S.rap[p] = { cases: 0, imp: 0, impWin: 0, crew: 0, crewWin: 0, accused: 0, pts: 0, games: 0, wins: 0 }); r.games++; if (champs.includes(p)) r.wins++; });
+      save();
+    }
     const root = render(
       strip('<span>FINAL <b>REPORT</b></span>', '<span>' + M.n + ' CASES</span>') +
       '<h2 class="h">And the<br>best agent<br>is...</h2>' +
@@ -557,19 +716,19 @@
             '<div class="award"><div class="k">Sneakiest imposter</div><div class="v">' + (sneak ? esc(sneak) : 'Nobody') + '</div><div class="s">' + (sneak ? M.imp[sneak] + ' pts as imposter' : 'every imposter got caught') + '</div></div>' +
             '<div class="award"><div class="k">Top detective</div><div class="v">' + (det ? esc(det) : 'Nobody') + '</div><div class="s">' + (det ? M.crew[det] + ' pts as crew' : 'the imposters ran wild') + '</div></div>' +
           '</div>' +
-          '<ol class="board" style="margin-top:16px">' + ranked.map((p, k) => '<li><span class="rk">' + (k + 1) + '</span>' + thumb(p) + '<span class="nm">' + esc(p) + '</span><span class="pts">' + sc(p) + '</span></li>').join('') + '</ol>' +
-          '<div class="stack" style="margin-top:22px"><button class="btn" data-again>Play again ' + I.arrow + '</button><div class="row"><button class="btn ghost" data-setup>Change setup</button><button class="btn ghost" data-home>Home</button></div></div>';
+          '<ol class="board" style="margin-top:16px">' + ranked.map((p, k) => '<li><span class="rk">' + (k + 1) + '</span>' + thumb(p) + '<span class="nm">' + esc(p) + '<br><span class="role">' + rapTitle(S.rap[p]) + '</span></span><span class="pts">' + sc(p) + '</span></li>').join('') + '</ol>' +
+          '<div class="stack" style="margin-top:22px">' + (nav.again ? '<button class="btn" data-again>Play again ' + I.arrow + '</button>' : '') + '<div class="row">' + (nav.setup ? '<button class="btn ghost" data-setup>Change setup</button>' : '') + '<button class="btn ghost" data-home>Home</button></div></div>';
         SFX.stamp(); setTimeout(() => SFX.win(), 200); if (navigator.vibrate) navigator.vibrate([80, 60, 160]);
         confetti();
-        on(root, '[data-again]', 'click', () => { SFX.stamp(); S.match = { len: S.rules.len, n: 0, scores: {}, imp: {}, crew: {}, done: false }; save(); newRound(); });
-        on(root, '[data-setup]', 'click', () => { SFX.tap(); setup(); });
-        on(root, '[data-home]', 'click', () => { SFX.tap(); home(); });
+        on(root, '[data-again]', 'click', () => { SFX.stamp(); nav.again(); });
+        on(root, '[data-setup]', 'click', () => { SFX.tap(); nav.setup(); });
+        on(root, '[data-home]', 'click', () => { SFX.tap(); (nav.home || home)(); });
       }, 1100);
     });
   }
   function confetti() {
     const c = document.createElement('div'); c.className = 'confetti';
-    const cols = ['#d8332a', '#2747d6', '#ffe04a', '#1a1925', '#fffbf2'];
+    const cols = themeOn() ? ['#d8332a', '#1f7a4a', '#ffffff', '#ffe04a', '#d8332a'] : ['#d8332a', '#2747d6', '#ffe04a', '#1a1925', '#fffbf2'];
     for (let i = 0; i < 70; i++) {
       const p = document.createElement('i');
       p.style.left = Math.random() * 100 + '%'; p.style.background = cols[i % cols.length];
@@ -578,6 +737,27 @@
       c.appendChild(p);
     }
     document.body.appendChild(c); setTimeout(() => c.remove(), 4200);
+  }
+
+  // ================= RAP SHEETS =================
+  function rapSheets() {
+    const names = Object.keys(S.rap).sort((a, b) => (S.rap[b].pts || 0) - (S.rap[a].pts || 0));
+    const pct = (w, n) => n ? Math.round(w / n * 100) + '%' : '-';
+    const root = render(
+      strip(backBtn(), '<span>RECORDS DEPT.</span>') +
+      '<h2 class="h">Rap<br>sheets</h2>' +
+      '<p class="lede">Every agent\'s record on this phone' + (names.length ? '' : '. Play a game and they show up here') + '.</p>' +
+      names.map(n => { const r = S.rap[n]; return '<div class="rap">' +
+        '<div class="rap-top">' + polaroid(n) + '<div class="rap-id"><span class="marker rap-nm">' + esc(n) + '</span><span class="stamp rap-title">' + rapTitle(r) + '</span></div></div>' +
+        '<div class="rap-grid">' +
+          '<div><b>' + r.cases + '</b>cases</div><div><b>' + r.pts + '</b>points</div><div><b>' + r.wins + '</b>game wins</div>' +
+          '<div><b>' + r.impWin + '-' + (r.imp - r.impWin) + '</b>as imposter</div><div><b>' + r.crewWin + '-' + (r.crew - r.crewWin) + '</b>as crew</div><div><b>' + r.accused + '</b>times accused</div>' +
+        '</div>' +
+        '<div class="small">Imposter win rate ' + pct(r.impWin, r.imp) + ' &middot; Crew win rate ' + pct(r.crewWin, r.crew) + '</div></div>'; }).join('') +
+      (names.length ? '<div class="center" style="margin-top:18px"><button class="small" data-clear style="border-bottom:1px solid">Shred all rap sheets</button></div>' : '')
+    );
+    on(root, '[data-back]', 'click', () => { SFX.tap(); home(); });
+    on(root, '[data-clear]', 'click', () => { if (confirm('Delete every rap sheet on this phone?')) { S.rap = {}; save(); SFX.paper(); rapSheets(); } });
   }
 
   // ---------- photos: pick + crop into the mugshot card ----------
@@ -667,7 +847,7 @@
         '<button class="cb send" data-send aria-label="Send">' + I.send + '</button>' +
       '</form>', 'lab'
     );
-    on(root, '[data-back]', 'click', () => { SFX.tap(); LAB.from === 'setup' ? setup() : home(); });
+    on(root, '[data-back]', 'click', () => { SFX.tap(); LAB.from === 'setup' ? setup() : LAB.from === 'online' && window.ONLINE ? ONLINE.back() : home(); });
     const chat = root.querySelector('[data-chat]'), input = root.querySelector('[data-in]'), form = root.querySelector('[data-form]');
     const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(110, input.scrollHeight) + 'px'; };
     input.addEventListener('input', grow);
@@ -744,7 +924,7 @@
         LAB.view.push({ role: 'ai', text: 'Opened "' + c.name + '". Tell me what to change, or edit it right here.' });
         SFX.paper(); paint(); scrollToDraft();
       });
-      on(chat, '[data-toset]', 'click', () => { SFX.tap(); setup(); });
+      on(chat, '[data-toset]', 'click', () => { SFX.tap(); LAB.from === 'online' && window.ONLINE ? ONLINE.back() : setup(); });
     }
     function keepScroll(fn) { const y = chat.scrollTop; fn(); chat.scrollTop = y; }
     function scrollDown() { chat.scrollTop = chat.scrollHeight; }
@@ -844,5 +1024,12 @@
   let lastTouch = 0;
   document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch < 300 && !e.target.closest('input,textarea')) e.preventDefault(); lastTouch = n; }, { passive: false });
   window.__imposter = { get S() { return S; }, get R() { return R; }, home, setup, lab };
+  window.IMP = {
+    get S() { return S; }, save, I, esc, rnd, shuffle, pad, toast, render, strip, backBtn, on, modal, photo, phImg, thumb, polaroid,
+    catById, allCats, maxImp, caseNo, SETS, settingsBar, bindSettingsBar, caseFilesHtml, bindCaseFiles, rerenderKeep,
+    makeRound, envelopeFor, envelopeHtml, bindEnvelope, TWISTS, cluesOf, clueKey, lineupFor, tallyMarks, tallyOf, verdictView,
+    guessPicker, guessResultHtml, scoreCase, applyCase, resultsView, winner, newMatch, home, lab, setup, themeOn,
+    get timer() { return timerInt; }, set timer(v) { timerInt = v; }, stopTimer
+  };
   home();
 })();
